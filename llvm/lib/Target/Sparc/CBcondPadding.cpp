@@ -55,30 +55,34 @@ static bool runCBcondPaddingOnMachineFunction(MachineFunction &MF) {
       if (!I->isBranch() || I->hasDelaySlot())
         continue;
 
+      auto IsCTI = [](const MachineInstr &MI) {
+        return MI.isBranch() || MI.isCall() || MI.isReturn();
+      };
+
+      bool NextInstFound = false;
       bool IsFallingThroughToCTI = false;
-      for (MachineBasicBlock::iterator J = I; J != MBB.end(); J++) {
+      for (MachineBasicBlock::iterator J = std::next(I); J != MBB.end(); J++) {
         // The branch relaxation pass does *not* insert the range extender
         // branch in a separate basic block.
         if (!J->isMetaInstruction()) {
-          IsFallingThroughToCTI |= J->isBranch() || J->isCall();
+          IsFallingThroughToCTI = IsCTI(*J);
+          NextInstFound = true;
           break;
         }
       }
 
       MachineBasicBlock *Fallthrough = MBB.getLogicalFallThrough();
-      if (Fallthrough) {
+      if (!NextInstFound && Fallthrough) {
         for (MachineBasicBlock::iterator J : *Fallthrough) {
           if (!J->isMetaInstruction()) {
-            IsFallingThroughToCTI |= J->isBranch() || J->isCall();
+            IsFallingThroughToCTI = IsCTI(*J);
             break;
           }
         }
       }
 
       if (IsFallingThroughToCTI) {
-        MachineBasicBlock::iterator AfterBranch = I;
-        ++AfterBranch;
-
+        MachineBasicBlock::iterator AfterBranch = std::next(I);
         BuildMI(MBB, AfterBranch, I->getDebugLoc(), TII->get(SP::NOP));
         MIBundleBuilder(MBB, I, AfterBranch);
 
